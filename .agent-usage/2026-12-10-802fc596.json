@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-10",
+  "change": "release: 0.7.0",
+  "tool": "antigravity",
+  "models": [
+    {
+      "model": "gemini-4-neon",
+      "provider": "google",
+      "tokens": {
+        "input": 1464886,
+        "cachedInput": 18583739,
+        "cacheWrite": 0,
+        "output": 124596
+      },
+      "usd": 9.05
+    }
+  ]
+}
