@@ -116,6 +116,12 @@ export const accounts = {
   randomName: (): Promise<RandomName> => call("POST /account/random-name"),
   /** Logs in without saving the account. The result arrives as accountManagerLogin plus a session event. */
   loginCracked: (username: string): Promise<void> => call("POST /account/login/cracked", { body: { username } }),
+  /** Imports Microsoft account(s) from a local .txt or .zip cookie file; results arrive as accountManagerAddition. */
+  addCookieFile: (filePath: string): Promise<void> =>
+    call("POST /accounts/new/microsoft/cookie", { body: { filePath } }),
+  /** Imports Microsoft account(s) from dropped cookie file bytes; results arrive as accountManagerAddition. */
+  addCookieContent: (fileName: string, content: Blob): Promise<void> =>
+    call("POST /accounts/new/microsoft/cookie", { query: { fileName }, body: content }),
 };
 
 export const screen = {
@@ -178,6 +184,7 @@ export const resources = {
   /** Rendered item or block icon. 503 with Retry-After: 5 until the item atlas is ready, 400 for unknown items. */
   itemTextureUrl: (id: string): string => apiUrl("/resource/itemTexture", { id }),
   effectTextureUrl: (id: string): string => apiUrl("/resource/effectTexture", { id }),
+  entityTextureUrl: (id: string): string => apiUrl("/resource/entityTexture", { id }),
   /** Full 64x64 skin PNG (face at 8,8 size 8x8, hat at 40,8). Needs a world; default skin for unknown players. */
   skinUrl: (uuid: string): string => apiUrl("/resource/skin", { uuid }),
 };

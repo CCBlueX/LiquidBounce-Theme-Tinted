@@ -106,6 +106,10 @@
 .mg-row:hover .reveal,
 .mg-list:focus-within .mg-row.selected .reveal,
 .mg-row:focus-within .reveal { opacity: 1; }
+.mg-avatar { display: contents; }
+.mg-row.invalid .mg-avatar > *,
+.mg-item.invalid .mg-avatar > * { filter: grayscale(1); opacity: 0.55; }
+.mg-row.invalid .name { color: var(--label-2); }
 
 .mg-error-text { color: #ff8a8e; }
 :root.contrast-more .mg-error-text { color: #ffb3b5; }
@@ -127,6 +131,15 @@
 }
 .mg-chip:not(.on) > [aria-hidden="true"] { color: var(--label-2); }
 .mg-chip.on { background: var(--accent-tint); color: var(--label); box-shadow: inset 0 0 0 1px rgb(70 119 255 / 0.6); }
+.mg-chip.danger {
+  background: rgb(255 90 95 / 0.16);
+  color: #ff8a8e;
+  box-shadow: inset 0 0 0 0.5px rgb(255 90 95 / 0.45);
+}
+:root.contrast-more .mg-chip.danger {
+  color: #ffb3b5;
+  box-shadow: inset 0 0 0 1px rgb(255 138 142 / 0.75);
+}
 
 /* Buttons */
 .mg-pill {
@@ -283,6 +296,44 @@
 .mg-note { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; font-size: 13px; line-height: 18px; }
 .mg-note .title { font-weight: 600; }
 .mg-note .text { color: var(--label-2); margin-top: 1px; overflow-wrap: anywhere; }
+
+/* File dropzone inside a sheet (cookie import) */
+.mg-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 112px;
+  padding: 18px 16px;
+  border-radius: var(--r-group);
+  background: var(--fill);
+  border: 1.5px dashed var(--line);
+  text-align: center;
+  transition: border-color var(--t-hover) ease, background-color var(--t-hover) ease, opacity var(--t-pop) ease;
+}
+.mg-dropzone:not([aria-disabled="true"]):hover,
+.mg-dropzone:not([aria-disabled="true"]):focus-visible,
+.mg-dropzone.dragging {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  outline: none;
+}
+.mg-dropzone.error { border-color: #ff8a8e; }
+.mg-dropzone[aria-disabled="true"] { opacity: 0.6; }
+.mg-dropzone .title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--label);
+}
+.mg-dropzone .sub { font-size: 12px; line-height: 16px; color: var(--label-2); }
+.mg-dropzone.error .sub { color: #ff8a8e; }
 
 /* Menus (Popover API, anchored to their button) */
 .mg-pop {

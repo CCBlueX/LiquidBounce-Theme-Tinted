@@ -22,6 +22,12 @@ const KNOWN: Record<string, string> = {
   "Invalid id": "This entry is no longer in the list.",
   "Invalid proxy format. Use host:port, host:port:username:password, username:password:host:port, or username:password@host:port. IPv6 hosts require [brackets] and ports must be in 1..65535.":
     "The clipboard holds no proxy. Copy host:port or host:port:username:password first; IPv6 hosts go in [brackets].",
+  "Invalid cookie file path!": "That cookie file path is not valid.",
+  "Cookie file not found!": "That cookie file could not be found.",
+  "Cookie file is too large!": "That cookie file is too large to import.",
+  "No cookies found in file!": "No cookies were found in that file.",
+  "Cookie sign-in failed": "Microsoft did not accept the cookies in that file.",
+  "Altening API Token is empty!": "Enter your The Altening API key.",
 };
 
 /** @agent claude-opus-5-5 */

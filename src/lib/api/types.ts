@@ -70,6 +70,7 @@ export type ValueType =
   | "MOB_EFFECT"
   | "MENU"
   | "ENTITY_TYPE"
+  | "LIVING_ENTITY_TYPE"
   | "C2S_PACKET"
   | "S2C_PACKET"
   | "CLIENT_MODULE"
@@ -87,6 +88,7 @@ export type ValueType =
   | "REGISTRY_LIST"
   | "REGISTRY_MUTABLE_LIST"
   | "CURVE"
+  | "INVENTORY_LAYOUT"
   | "CONFIGURABLE"
   | "TOGGLEABLE"
   | "CHOICE"
@@ -126,11 +128,23 @@ export type MultiChooseValue = ValueBase<"MULTI_CHOOSE", string[]> & {
   canBeNone: boolean;
   isOrderSensitive: boolean;
 };
+export type GroupChoice = { value: string; name: string; icon: string };
 export type MutableListValue = ValueBase<"MUTABLE_LIST", string[]> & { innerValueType: ValueType };
-export type RegistryListValue = ValueBase<"REGISTRY_LIST", string[]> & { registry: string; innerValueType: ValueType };
+export type RegistryListValue = ValueBase<"REGISTRY_LIST", string[]> & {
+  registry: string;
+  innerValueType?: ValueType;
+  groups?: GroupChoice[];
+};
 export type RegistryMutableListValue = ValueBase<"REGISTRY_MUTABLE_LIST", string[]> & {
   registry: string;
-  innerValueType: ValueType;
+  innerValueType?: ValueType;
+  groups?: GroupChoice[];
+};
+export type LayoutSlot = { items: string[]; ignored: boolean };
+export type LayoutLimit = { count: number; items: string[] };
+export type InventoryLayout = { hotbar: LayoutSlot[]; limits: LayoutLimit[] };
+export type InventoryLayoutValue = ValueBase<"INVENTORY_LAYOUT", InventoryLayout> & {
+  groups: GroupChoice[];
 };
 export type CurveAxis = { label: string; range: Range };
 export type CurveValue = ValueBase<"CURVE", Vec2[]> & {
@@ -178,6 +192,7 @@ export type ValueNode =
   | RegistryListValue
   | RegistryMutableListValue
   | CurveValue
+  | InventoryLayoutValue
   | Vector2Value
   | Vector3DValue
   | Vector3IValue
@@ -420,10 +435,12 @@ export type Account = {
   bans: Record<string, Ban>;
   type: string;
   favorite: boolean;
+  invalid?: boolean;
 };
 /** `{id}` body: ids are list indices (accounts, proxies, servers), not stable across reorder or delete. */
 export type IdRequest = { id: number };
 export type MicrosoftCredentialsRequest = { email: string; password: string };
+export type CookieFilePathRequest = { filePath: string };
 export type CrackedAccountRequest = { username: string; online?: boolean };
 export type TokenRequest = { token: string };
 export type AlteningGenerateRequest = { apiToken: string };
@@ -579,6 +596,7 @@ export type RegistryName =
   | "c2s_packet"
   | "s2c_packet"
   | "entity_type"
+  | "living_entity_type"
   | "screen_handler"
   | "menu"
   | "client_module";
@@ -857,6 +875,7 @@ export type ApiRoutes = {
   "POST /accounts/new/microsoft/device-code/clipboard": Route<NoContent>;
   "POST /accounts/new/microsoft/webview": Route<NoContent>;
   "POST /accounts/new/microsoft/credentials": Route<NoContent, MicrosoftCredentialsRequest>;
+  "POST /accounts/new/microsoft/cookie": Route<NoContent, CookieFilePathRequest | Blob, { fileName?: string }>;
   "POST /accounts/new/cracked": Route<NoContent, CrackedAccountRequest>;
   "POST /accounts/new/session": Route<NoContent, TokenRequest>;
   "POST /accounts/new/altening": Route<NoContent, TokenRequest>;
@@ -930,6 +949,7 @@ export type ApiRoutes = {
   "GET /resource": Route<Blob, never, { id: string }>;
   "GET /resource/itemTexture": Route<Blob, never, { id: string }>;
   "GET /resource/effectTexture": Route<Blob, never, { id: string }>;
+  "GET /resource/entityTexture": Route<Blob, never, { id: string }>;
   "GET /resource/skin": Route<Blob, never, { uuid: string }>;
   // worlds
   "GET /worlds": Route<World[]>;

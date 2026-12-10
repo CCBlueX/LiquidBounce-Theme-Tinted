@@ -66,17 +66,19 @@ export function apiUrl(path: string, query?: Record<string, QueryValue>): string
 }
 
 /**
- * Sends JSON, parses JSON. 204 and empty bodies give undefined; non-2xx throws ApiError.
+ * Sends JSON (or raw bytes for a Blob), parses JSON. 204 and empty bodies give undefined; non-2xx throws ApiError.
  *
  * @agent claude-opus-5-5
+ * @agent gemini-4-neon
  */
 export async function request<T>(method: HttpMethod, path: string, options: RequestOptions = {}): Promise<T> {
   const hasBody = options.body !== undefined;
+  const blob = options.body instanceof Blob ? options.body : undefined;
   const response = await fetch(apiUrl(path, options.query), {
     method,
     credentials: "include",
-    headers: hasBody ? { "content-type": "application/json" } : undefined,
-    body: hasBody ? JSON.stringify(options.body) : undefined,
+    headers: hasBody ? { "content-type": blob ? "application/octet-stream" : "application/json" } : undefined,
+    body: blob ?? (hasBody ? JSON.stringify(options.body) : undefined),
   });
 
   const text = response.status === 204 ? "" : await response.text();

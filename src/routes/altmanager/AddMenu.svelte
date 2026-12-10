@@ -1,9 +1,12 @@
 <script lang="ts" module>
-  export type AddChoice = "cracked" | "device" | "clipboard" | "webview" | "credentials" | "session" | "altening" | "generate";
+  export type AddChoice = "cracked" | "device" | "clipboard" | "webview" | "credentials" | "cookie" | "session" | "altening" | "generate";
 </script>
 
 <script lang="ts">
-  /** @agent claude-opus-5-5 */
+  /**
+   * @agent claude-opus-5-5
+   * @agent gemini-4-neon
+   */
   import PopoverMenu from "../../lib/ui/PopoverMenu.svelte";
 
   // "Add account": a pull-down of every way to add one
@@ -19,6 +22,7 @@
         { choice: "clipboard", label: "Copy sign-in link", hint: "Finish in any browser" },
         { choice: "webview", label: "Sign-in window", hint: "Signs in inside the client" },
         { choice: "credentials", label: "Email and password", hint: "Signs in without a browser" },
+        { choice: "cookie", label: "Cookie file", hint: "Import .txt or .zip browser cookies" },
       ],
     },
     {

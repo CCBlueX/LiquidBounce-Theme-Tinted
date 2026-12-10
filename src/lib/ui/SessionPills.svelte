@@ -1,5 +1,8 @@
 <script lang="ts">
-  /** @agent claude-opus-5-5 */
+  /**
+   * @agent claude-opus-5-5
+   * @agent gemini-4-neon
+   */
   import "./manager.css";
   import { onMount } from "svelte";
   import { request } from "../api/client";
@@ -66,7 +69,12 @@
   });
 
   $effect(() => on("session", ({ session: s }) => (user = s)));
-  $effect(() => on("accountManagerLogin", finishLogin));
+  $effect(() =>
+    on("accountManagerLogin", (event) => {
+      loadAccounts();
+      finishLogin(event);
+    }),
+  );
   $effect(() =>
     on("proxyCheckResult", () => {
       loadProxy();
@@ -190,14 +198,18 @@
         {@const current = isCurrent(account)}
         <button
           class="mg-item"
+          class:invalid={account.invalid}
           role="menuitemradio"
           aria-checked={current}
           tabindex="-1"
-          aria-label="{account.username}, {typeWords(account.type)}{account.favorite ? ', favorite' : ''}"
+          aria-label="{account.username}, {typeWords(account.type)}{account.favorite ? ', favorite' : ''}{account.invalid ? ', invalid' : ''}"
           onclick={() => pick(() => login(account))}
         >
-          <PlayerHead uuid={account.uuid} avatar={account.avatar} size={24} radius={5} lazy inWorld={false} />
-          <span class="grow"><span class="label">{account.username}</span><span>{typeWords(account.type)}{account.favorite ? " · ★" : ""}</span></span>
+          <span class="mg-avatar"><PlayerHead uuid={account.uuid} avatar={account.avatar} size={24} radius={5} lazy inWorld={false} /></span>
+          <span class="grow">
+            <span class="label">{account.username}</span>
+            <span>{typeWords(account.type)}{account.favorite ? " · ★" : ""}{#if account.invalid}<span class="mg-error-text"> · Invalid</span>{/if}</span>
+          </span>
           <span class="check" aria-hidden="true">{current ? "✓" : ""}</span>
         </button>
       {/each}

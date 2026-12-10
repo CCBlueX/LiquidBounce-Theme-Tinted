@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Flow = "cracked" | "microsoft" | "credentials" | "session" | "altening" | "generate";
+  export type Flow = "cracked" | "microsoft" | "credentials" | "cookie" | "session" | "altening" | "generate";
   export type SheetAction =
     | "addCracked"
     | "loginCracked"
@@ -7,6 +7,8 @@
     | "clipboard"
     | "webview"
     | "credentials"
+    | "cookieFile"
+    | "cookieUpload"
     | "addSession"
     | "loginSession"
     | "altening"
@@ -15,8 +17,14 @@
 </script>
 
 <script lang="ts">
-  /** @agent claude-opus-5-5 */
+  /**
+   * @agent claude-opus-5-5
+   * @agent gemini-4-neon
+   */
   import { onMount } from "svelte";
+  import { request } from "../../lib/api/client";
+  import type { FileDialogResult } from "../../lib/api/types";
+  import { play } from "../../lib/sound";
   import Switch from "../../lib/ui/Switch.svelte";
 
   // One form per way of adding an account. Secrets (password, tokens, API key) live in the inputs only until they are
@@ -43,6 +51,7 @@
     cracked: { title: "Cracked account", text: "A name without sign-in. Joins offline-mode servers only." },
     microsoft: { title: "Microsoft account", text: "Sign in with Microsoft to join any server." },
     credentials: { title: "Email and password", text: "Signs in to Microsoft without opening a browser." },
+    cookie: { title: "Cookie file", text: "Signs in to Microsoft using exported browser cookies." },
     session: { title: "Session token", text: "Adds the account a Minecraft access or refresh token belongs to." },
     altening: { title: "The Altening token", text: "Adds the account behind a token from The Altening." },
     generate: { title: "Generate with The Altening", text: "Creates an account with your The Altening API key." },
@@ -55,6 +64,8 @@
   let password = $state("");
   let token = $state("");
   let randomBusy = $state(false);
+  let dragging = $state(false);
+  let selectedFile = $state("");
   let body = $state<HTMLElement>();
 
   const tooLong = $derived(username.length > 16);
@@ -101,6 +112,41 @@
   const addSession = () => token.trim() && send("addSession", { token: token.trim() });
   const addAltening = () => token.trim() && send("altening", { token: token.trim() });
   const generate = () => token.trim() && send("generate", { apiToken: token.trim() });
+
+  async function browseCookie() {
+    if (busy) return;
+    try {
+      const result = await request<FileDialogResult | undefined>("POST", "/fileDialog", {
+        body: { mode: "OPEN_FILE", supportedExtensions: ["txt", "zip"] },
+      });
+      if (result?.file) {
+        selectedFile = result.file.split(/[\\/]/).pop() ?? result.file;
+        send("cookieFile", { filePath: result.file });
+      }
+    } catch {
+      play("error");
+    }
+  }
+
+  function dragOver(event: DragEvent) {
+    event.preventDefault();
+    if (!busy) dragging = true;
+  }
+
+  function dragLeave(event: DragEvent) {
+    if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+      dragging = false;
+    }
+  }
+
+  function dropCookie(event: DragEvent) {
+    event.preventDefault();
+    dragging = false;
+    const file = event.dataTransfer?.files?.[0];
+    if (!file || busy) return;
+    selectedFile = file.name;
+    send("cookieUpload", { fileName: file.name, file });
+  }
 </script>
 
 <div class="mg-sheet-head on-glass">
@@ -152,7 +198,26 @@
         <span class="grow"><span class="label">Sign-in window</span><span>Signs in inside a client window.</span></span>
       </button>
     </div>
-    <button class="mg-pill quiet" style:align-self="flex-start" onclick={() => onflow("credentials")}>Use email and password instead ›</button>
+    <div style:display="flex" style:flex-direction="column" style:align-items="flex-start" style:gap="4px">
+      <button class="mg-pill quiet" onclick={() => onflow("credentials")}>Use email and password instead ›</button>
+      <button class="mg-pill quiet" onclick={() => onflow("cookie")}>Import a cookie file instead ›</button>
+    </div>
+  {:else if flow === "cookie"}
+    <button
+      type="button"
+      class="mg-dropzone"
+      class:dragging
+      class:error={note?.tone === "error"}
+      aria-disabled={busy}
+      aria-label="Choose or drop a cookie file (.txt or .zip)"
+      ondragover={dragOver}
+      ondragleave={dragLeave}
+      ondrop={dropCookie}
+      onclick={browseCookie}
+    >
+      <span class="title" class:mg-pulse={busy}>{selectedFile || "Drop a cookie file here"}</span>
+      <span class="sub">{busy ? "Signing in…" : "or click to browse · .txt or .zip"}</span>
+    </button>
   {:else if flow === "credentials"}
     <label class="mg-field">
       <span class="label">Email</span>
@@ -195,7 +260,7 @@
   {/if}
 </div>
 
-{#if flow !== "microsoft"}
+{#if flow !== "microsoft" && flow !== "cookie"}
   <div class="mg-sheet-foot">
     {#if flow === "cracked"}
       <button class="mg-pill large" disabled={busy || !username.trim() || tooLong} onclick={() => send("loginCracked", { username: username.trim(), online })}>

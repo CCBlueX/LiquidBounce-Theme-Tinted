@@ -1,5 +1,8 @@
 <script lang="ts">
-  /** @agent claude-opus-5-5 */
+  /**
+   * @agent claude-opus-5-5
+   * @agent gemini-4-neon
+   */
   import "../../lib/ui/manager.css";
   import { onMount, tick } from "svelte";
   import { flip } from "svelte/animate";
@@ -33,6 +36,8 @@
     clipboard: { path: "/accounts/new/microsoft/device-code/clipboard", kind: "add", progress: "Waiting for Microsoft sign-in…", wait: 300_000 },
     webview: { path: "/accounts/new/microsoft/webview", kind: "add", progress: "Waiting for Microsoft sign-in…", wait: 300_000 },
     credentials: { path: "/accounts/new/microsoft/credentials", kind: "add", progress: "Signing in to Microsoft…", wait: 60_000 },
+    cookieFile: { path: "/accounts/new/microsoft/cookie", kind: "add", progress: "Importing cookies…", wait: 120_000 },
+    cookieUpload: { path: "/accounts/new/microsoft/cookie", kind: "add", progress: "Importing cookies…", wait: 120_000 },
     addSession: { path: "/accounts/new/session", kind: "add", progress: "Checking the token…", wait: 30_000 },
     loginSession: { path: "/account/login/session", kind: "login", progress: "Logging in…", wait: 30_000 },
     altening: { path: "/accounts/new/altening", kind: "add", progress: "Checking the token…", wait: 30_000 },
@@ -57,7 +62,8 @@
   let rowBusy = $state<{ uuid: string; timer: number }>();
   let rowErrors = $state<Record<string, string>>({});
   let removing = $state<Account>();
-  let restoring = false;
+  let restoring = $state(false);
+  let cookieAdded = 0;
   let ready = $state(false);
   let listEl = $state<HTMLDivElement>();
   let searchBox = $state<HTMLDivElement>();
@@ -66,7 +72,14 @@
 
   const needle = $derived(query.trim().toLowerCase());
   const matches = $derived(
-    needle ? list.filter((a) => a.username.toLowerCase().includes(needle) || typeWords(a.type).toLowerCase().includes(needle)) : list,
+    needle
+      ? list.filter(
+          (a) =>
+            a.username.toLowerCase().includes(needle) ||
+            typeWords(a.type).toLowerCase().includes(needle) ||
+            (a.invalid && "invalid".includes(needle)),
+        )
+      : list,
   );
   const shown = $derived([...matches.filter((a) => a.favorite), ...matches.filter((a) => !a.favorite)]);
   const favorites = $derived(list.filter((a) => a.favorite).length);
@@ -174,9 +187,23 @@
       on("accountManagerAddition", (event) => {
         scheduleLoad();
         // Cracked logins without saving report their errors here, not on the login channel
-        if (job && (job.kind === "add" || (job.action === "loginCracked" && event.error))) finishJob(event);
+        if (job && (job.kind === "add" || (job.action === "loginCracked" && event.error))) {
+          const isCookie = job.action === "cookieFile" || job.action === "cookieUpload";
+          finishJob(event);
+          if (isCookie && !event.error) cookieAdded = 1;
+        } else if (sheet === "cookie" && !event.error && cookieAdded > 0) {
+          // A .zip archive emits one addition event per imported account
+          cookieAdded++;
+          const latest = event.username ? `Latest: ${event.username}. ` : "";
+          note = { tone: "done", title: `Added ${cookieAdded} accounts`, text: `${latest}Select one and press Enter to log in.` };
+          say(`Added ${cookieAdded} accounts.`);
+          play("confirm");
+        }
       }),
-      on("accountManagerLogin", (event) => loginResult(event)),
+      on("accountManagerLogin", (event) => {
+        scheduleLoad();
+        loginResult(event);
+      }),
       on("accountManagerRemoval", () => scheduleLoad()),
       on("session", ({ session: s }) => (current = s)),
       // Additions, removals and logins sent while the socket was down are lost
@@ -193,12 +220,14 @@
   function openSheet(flow: Flow, sound = true) {
     if (sound && flow !== sheet) play("tap");
     sheet = flow;
+    cookieAdded = 0;
     if (!job) note = undefined;
   }
 
   function closeSheet() {
     play("close");
     sheet = undefined;
+    cookieAdded = 0;
     if (!job) note = undefined;
     tick().then(() => focusRow(focusTarget) || searchBox?.querySelector("input")?.focus());
   }
@@ -218,12 +247,19 @@
     const alongside = action === "clipboard" && job?.action === "device";
     if (job && !alongside) return;
     if (!alongside) {
+      cookieAdded = 0;
       job = { action, kind: spec.kind, timer: window.setTimeout(() => timeoutJob(), spec.wait) };
       note = { tone: "progress", title: spec.progress, text: action === "device" || action === "webview" || action === "clipboard" ? "Waiting for the client." : "" };
       say(spec.progress);
     }
     try {
-      await request("POST", spec.path, { body });
+      if (action === "cookieUpload" && body && typeof body.fileName === "string" && body.file instanceof Blob) {
+        await accountsApi.addCookieContent(body.fileName, body.file);
+      } else if (action === "cookieFile" && body && typeof body.filePath === "string") {
+        await accountsApi.addCookieFile(body.filePath);
+      } else {
+        await request("POST", spec.path, { body });
+      }
     } catch (error) {
       if (alongside) return say(failure(error));
       endJob();
@@ -282,7 +318,7 @@
   // Row actions
 
   async function login(account: Account) {
-    if (rowBusy || job?.kind === "login") {
+    if (rowBusy || restoring || job?.kind === "login") {
       say("Another login is still running.");
       play("error");
       return;
@@ -311,10 +347,7 @@
   }
 
   function loginResult(event: { username?: string; error?: string }) {
-    if (restoring) {
-      restoring = false;
-      return;
-    }
+    if (restoring) return;
     if (rowBusy) {
       const { uuid, timer } = rowBusy;
       clearTimeout(timer);
@@ -417,6 +450,11 @@
   }
 
   async function restore() {
+    if (restoring || rowBusy || job?.kind === "login") {
+      say("Another login is still running.");
+      play("error");
+      return;
+    }
     restoring = true;
     say("Restoring the account the game started with…");
     try {
@@ -426,9 +464,10 @@
       say(`Back on ${restored?.username ?? "the account the game started with"}.`);
       play("confirm");
     } catch (error) {
-      restoring = false;
       say(`Couldn't restore the initial account. ${failure(error)}`);
       play("error");
+    } finally {
+      restoring = false;
     }
   }
 
@@ -546,6 +585,7 @@
 
   function rowLabel(account: Account) {
     const parts = [account.username, typeWords(account.type), account.favorite ? "favorite" : "not favorite"];
+    if (account.invalid) parts.push("invalid");
     if (isCurrent(account)) parts.push("in use");
     if (rowBusy?.uuid === account.uuid) parts.push(`logging in as ${account.username}`);
     if (rowErrors[account.uuid]) parts.push(`login failed: ${rowErrors[account.uuid]}`);
@@ -581,7 +621,7 @@
               <div class="t-title3 name">{current?.username ?? "Unknown"}</div>
               <div class="t-callout line">{sessionWords}</div>
             </div>
-            <button class="mg-pill large" aria-label="Restore initial account, the one the game started with" onclick={restore}>Restore initial</button>
+            <button class="mg-pill large" disabled={restoring} aria-label="Restore initial account, the one the game started with" onclick={restore}>Restore initial</button>
           </section>
 
           {#if loadFailed && !list.length}
@@ -606,6 +646,7 @@
                 <div
                   class={item.kind === "section" ? "mg-section" : "mg-row"}
                   class:selected={item.kind === "account" && item.account.uuid === focusTarget}
+                  class:invalid={item.kind === "account" && !!item.account.invalid}
                   role={item.kind === "section" ? "presentation" : "listitem"}
                   animate:flip={{ duration: flipDuration(), easing: easeOut }}
                 >
@@ -627,7 +668,7 @@
                       onfocus={() => (focusUuid = account.uuid)}
                       onkeydown={(event) => rowKey(event, account)}
                     ></button>
-                    <PlayerHead uuid={account.uuid} avatar={account.avatar} size={24} radius={5} lazy inWorld={false} />
+                    <span class="mg-avatar"><PlayerHead uuid={account.uuid} avatar={account.avatar} size={24} radius={5} lazy inWorld={false} /></span>
                     <div class="grow">
                       <div class="name">{account.username}</div>
                       <div class="line">
@@ -651,6 +692,9 @@
                         aria-label="{account.favorite ? 'Unfavorite' : 'Favorite'} {account.username}"
                         onclick={() => favorite(account)}
                       ><span aria-hidden="true">{account.favorite ? "★" : "☆"}</span>Favorite</button>
+                      {#if account.invalid}
+                        <span class="mg-chip danger">Invalid</span>
+                      {/if}
                       {#if busy}
                         <span class="mg-pill busy"><span class="mg-pulse">Logging in…</span></span>
                       {:else if inUse}
