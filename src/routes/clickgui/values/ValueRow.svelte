@@ -1,9 +1,12 @@
 <script lang="ts">
-  /** @agent claude-opus-5-5 */
+  /**
+   * @agent claude-opus-5-5
+   * @agent gemini-4-neon
+   */
   import { tick } from "svelte";
   import { request } from "../../../lib/api/client";
   import { player } from "../../../lib/api/routes";
-  import type { FileDialogResult, JsonValue, MultiChooseValue, Vec2, Vec3 } from "../../../lib/api/types";
+  import type { FileDialogResult, JsonValue, Vec2, Vec3 } from "../../../lib/api/types";
   import { play } from "../../../lib/sound";
   import ItemIcon from "../../../lib/ui/ItemIcon.svelte";
   import Segmented from "../../../lib/ui/Segmented.svelte";
@@ -14,7 +17,9 @@
   import Chooser from "./Chooser.svelte";
   import ColorField from "./ColorField.svelte";
   import CurveEditor from "./CurveEditor.svelte";
+  import InventoryLayoutEditor from "./InventoryLayoutEditor.svelte";
   import KeyRecorder from "./KeyRecorder.svelte";
+  import MultiChoose from "./MultiChoose.svelte";
   import RegistryList from "./RegistryList.svelte";
   import RegistryPicker from "./RegistryPicker.svelte";
 
@@ -25,16 +30,6 @@
   const label = $derived(humanize(node.name));
   const key = $derived(pathKey(item.trail, node.name));
   const set = (value: JsonValue, delay = 0) => editor.set(item.trail, node, value, delay);
-
-  function toggleChoice(value: MultiChooseValue, choice: string) {
-    const on = value.value.includes(choice);
-    if (on && value.value.length === 1 && !value.canBeNone) {
-      play("error");
-      return;
-    }
-    play("tap");
-    set(on ? value.value.filter((entry) => entry !== choice) : [...value.value, choice]);
-  }
 
   // A removed entry takes its focused button along; focus moves to the one that took its place, else the row's
   // first control
@@ -152,22 +147,7 @@
     <Chooser options={node.choices} value={node.value} {label} onchange={(value) => set(value)} />
   </div>
 {:else if node.valueType === "MULTI_CHOOSE"}
-  {@const multi = node}
-  <div class="cg-row stack" data-key={key} data-type={node.valueType}>
-    {@render field(label)}
-    <span class="cg-val t-footnote">
-      {multi.value.length} of {multi.choices.length}{multi.isOrderSensitive && multi.value.length > 1 ? ", in order" : ""}
-    </span>
-    <div class="cg-full cg-chips chips" role="group" aria-labelledby="label-{key}">
-      {#each multi.choices as choice (choice)}
-        {@const index = multi.value.indexOf(choice)}
-        <button class="cg-chip" class:on={index >= 0} aria-pressed={index >= 0} onclick={() => toggleChoice(multi, choice)}>
-          {#if index >= 0 && multi.isOrderSensitive}<span class="mark" aria-hidden="true">{index + 1}</span>{/if}
-          <span class="ellipsis" title={choice}>{choice}</span>
-        </button>
-      {/each}
-    </div>
-  </div>
+  <MultiChoose {node} {key} {label} onchange={(value) => set(value)} />
 {:else if node.valueType === "COLOR"}
   <div class="cg-row" data-key={key} data-type={node.valueType}>
     {@render field(label)}
@@ -253,14 +233,26 @@
   </div>
 {:else if node.valueType === "REGISTRY_LIST" || node.valueType === "REGISTRY_MUTABLE_LIST"}
   {@const list = node.value}
+  {@const sortable = node.valueType === "REGISTRY_MUTABLE_LIST"}
   <div class="cg-row stack" data-key={key} data-type={node.valueType}>
     {@render field(label)}
-    <span class="cg-val t-footnote">{list.length === 1 ? "1 entry" : `${list.length} entries`}</span>
-    <RegistryPicker registryName={node.registry} {label} exclude={list} onpick={(id) => set([...list, id])} />
+    <span class="cg-val t-footnote">
+      {list.length === 1 ? "1 entry" : `${list.length} entries`}{sortable && list.length > 1 ? " · Drag or Alt ←→" : ""}
+    </span>
+    <RegistryPicker
+      registryName={node.registry}
+      {label}
+      selected={list}
+      groups={node.groups}
+      {sortable}
+      onchange={(next) => set(next)}
+    />
     <div class="cg-full">
-      <RegistryList {list} registryName={node.registry} {label} onchange={(next) => set(next)} />
+      <RegistryList {list} registryName={node.registry} {label} groups={node.groups} {sortable} onchange={(next) => set(next)} />
     </div>
   </div>
+{:else if node.valueType === "INVENTORY_LAYOUT"}
+  <InventoryLayoutEditor {node} {key} onchange={(value, delay) => set(value as JsonValue, delay)} />
 {:else if node.valueType === "CURVE"}
   {@const curve = node}
   <div class="cg-row stack" data-key={key} data-type={node.valueType}>

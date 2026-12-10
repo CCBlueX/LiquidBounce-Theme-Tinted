@@ -5,26 +5,32 @@
 </script>
 
 <script lang="ts">
-  /** @agent claude-opus-5-5 */
+  /**
+   * @agent claude-opus-5-5
+   * @agent gemini-4-neon
+   */
   import { apiUrl } from "../api/client";
   import { resources } from "../api/routes";
   import { settings } from "../settings.svelte";
 
-  // Item art is 16px (rendered icons are scaled to 64), effect art is 18px; only whole multiples stay crisp
+  // Item art is 16px (rendered icons are scaled to 64), effect art is 18px, entity art is a 96px 3D render
   let {
     id,
     size = 32,
     kind = "item",
     label = "",
     fallback = false,
+    grayscale = false,
     initials,
   }: {
     id: string;
-    size?: 16 | 24 | 32 | 48 | 64 | 18 | 36;
-    kind?: "item" | "effect";
+    size?: 16 | 18 | 20 | 24 | 32 | 36 | 48 | 64;
+    kind?: "item" | "effect" | "entity";
     label?: string;
     /** Once every source failed, show the name's initial in the icon's place instead of a blank. */
     fallback?: boolean;
+    /** Monochrome tint for group/category icons. */
+    grayscale?: boolean;
     /** Text for the fallback instead of the name's initial. */
     initials?: string;
   } = $props();
@@ -33,6 +39,7 @@
   // raw texture files still load, so the title screen falls back to them.
   const sources = $derived.by(() => {
     if (kind === "effect") return [resources.effectTextureUrl(id)];
+    if (kind === "entity") return [resources.entityTextureUrl(id)];
     const [namespace, path] = id.includes(":") ? id.split(":") : ["minecraft", id];
     const raw = (folder: string, suffix = "") =>
       apiUrl("/resource", { id: `${namespace}:textures/${folder}/${path}${suffix}.png` });
@@ -87,6 +94,10 @@
   $effect(() => {
     void resizes;
     void settings.scale;
+    if (kind === "entity") {
+      drawn = { size, smooth: true };
+      return;
+    }
     if (!img || !texels) return;
     const zoom = img.currentCSSZoom * devicePixelRatio;
     const device = size * zoom;
@@ -125,6 +136,8 @@
   aria-hidden={label ? undefined : "true"}
   class:loaded
   class:smooth={drawn?.smooth}
+  class:entity={kind === "entity"}
+  class:grayscale
   class:gone={fallback && failed && !loaded}
   style:width={drawn ? `${drawn.size}px` : undefined}
   style:height={drawn ? `${drawn.size}px` : undefined}
@@ -139,6 +152,8 @@
   /* inherit, so a hidden ancestor (the ClickGUI behind the HUD editor) still hides it */
   img.loaded { visibility: inherit; }
   img.smooth { image-rendering: auto; }
+  img.entity { object-fit: contain; object-position: center; }
+  img.grayscale { filter: grayscale(1); }
   img.gone { display: none; }
   .initial {
     flex: none;

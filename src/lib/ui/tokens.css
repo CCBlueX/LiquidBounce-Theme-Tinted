@@ -110,6 +110,10 @@ input { font: inherit; color: inherit; background: none; border: 0; outline: 0; 
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Keep grabbing cursor across the whole canvas while pointer-reordering chips, tiles or swatches */
+:root.dragging-reorder,
+:root.dragging-reorder * { cursor: grabbing !important; }
+
 /* Pressed controls stay put under reduce motion */
 :root.reduce-motion :is(button, [role="button"], [role="option"], [role="slider"], .card):active,
 :root.reduce-motion .dragging [role="slider"] { transform: none !important; }

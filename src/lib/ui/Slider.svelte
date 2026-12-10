@@ -1,5 +1,8 @@
 <script lang="ts">
-  /** @agent claude-opus-5-5 */
+  /**
+   * @agent claude-opus-5-5
+   * @agent gemini-4-neon
+   */
   import { play } from "../sound";
 
   // One component for both shapes: `value` for a single knob, `from`/`to` for a range
@@ -10,6 +13,7 @@
     value,
     from,
     to,
+    stops,
     label,
     onchange,
   }: {
@@ -19,13 +23,29 @@
     value?: number;
     from?: number;
     to?: number;
+    /** Optional piecewise [fraction (0..1), value] control points for non-linear scales. */
+    stops?: [number, number][];
     label: string;
     onchange?: (value: number | { from: number; to: number }) => void;
   } = $props();
 
   const isRange = $derived(from !== undefined && to !== undefined);
   // Stored values can sit outside the range (configs from older clients); the knobs stay on the track
-  const pct = (v: number) => Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100));
+  function pct(v: number): number {
+    if (stops && stops.length >= 2) {
+      if (v <= stops[0][1]) return stops[0][0] * 100;
+      for (let i = 1; i < stops.length; i++) {
+        const [p0, v0] = stops[i - 1];
+        const [p1, v1] = stops[i];
+        if (v <= v1) {
+          const t = v1 === v0 ? 0 : (v - v0) / (v1 - v0);
+          return Math.min(100, Math.max(0, (p0 + t * (p1 - p0)) * 100));
+        }
+      }
+      return stops[stops.length - 1][0] * 100;
+    }
+    return Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100));
+  }
   let track: HTMLDivElement;
   let dragging: "single" | "from" | "to" | null = $state(null);
 
@@ -47,7 +67,20 @@
 
   function valueAt(clientX: number) {
     const box = track.getBoundingClientRect();
-    return snap(min + ((clientX - box.left) / box.width) * (max - min));
+    const f = Math.min(1, Math.max(0, (clientX - box.left) / box.width));
+    if (stops && stops.length >= 2) {
+      if (f <= stops[0][0]) return snap(stops[0][1]);
+      for (let i = 1; i < stops.length; i++) {
+        const [p0, v0] = stops[i - 1];
+        const [p1, v1] = stops[i];
+        if (f <= p1) {
+          const t = p1 === p0 ? 0 : (f - p0) / (p1 - p0);
+          return snap(v0 + t * (v1 - v0));
+        }
+      }
+      return snap(stops[stops.length - 1][1]);
+    }
+    return snap(min + f * (max - min));
   }
 
   function down(event: PointerEvent) {
