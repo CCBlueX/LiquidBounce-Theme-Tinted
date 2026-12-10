@@ -1,16 +1,19 @@
 <script lang="ts">
-  /** @agent claude-opus-5-5 */
+  /**
+   * @agent claude-opus-5-5
+   * @agent gemini-4-neon
+   */
   import "../../lib/ui/values.css";
   import { onMount, tick } from "svelte";
   import { flip } from "svelte/animate";
   import { request } from "../../lib/api/client";
   import { onReconnect } from "../../lib/api/events";
   import { client, screen, servers } from "../../lib/api/routes";
-  import type { ClientInfo, LanServer, Protocol, Server, ServerAddRequest, ServerData } from "../../lib/api/types";
+  import type { ClientInfo, Protocol, Server, ServerAddRequest, ServerData } from "../../lib/api/types";
   import { keepEscape } from "../../lib/escape.svelte";
   import { plainText } from "../../lib/mctext";
   import { easeOut, flipDuration, rise } from "../../lib/motion";
-  import { livePings } from "../../lib/pings.svelte";
+  import { serverCache } from "../../lib/servers.svelte";
   import { play } from "../../lib/sound";
   import { typingFocus } from "../../lib/typing";
   import { keepIcons } from "../../lib/ui/Base64Icon.svelte";
@@ -27,12 +30,10 @@
   const JOIN_RESET_MS = 10_000;
   const PAGE = 8;
 
-  let saved = $state<Server[]>([]);
-  let lanServers = $state<LanServer[]>([]);
-  // Latest ping per address; the list GET returns everything as Pinging again, so pings outlive reloads
-  const pings = livePings();
-  let loaded = $state(false);
-  let failed = $state(false);
+  const saved = $derived(serverCache.saved);
+  const lanServers = $derived(serverCache.lan);
+  const loaded = $derived(serverCache.loaded);
+  const failed = $derived(serverCache.failed && !serverCache.saved.length);
   let info = $state<ClientInfo | undefined>();
   let protocol = $state<Protocol | undefined>();
   let query = $state("");
@@ -56,7 +57,7 @@
   // sheet keeps the raw name
   function merge(server: ServerData): ServerData {
     const name = plainText(server.name);
-    const ping = pings.current[server.address];
+    const ping = serverCache.pings[server.address];
     if (!ping) return { ...server, name };
     // Two saved entries can share an address; the ping describes the address, the entry keeps its own name
     return { ...ping, name, address: server.address, resourcePackPolicy: server.resourcePackPolicy, icon: ping.icon ?? server.icon };
@@ -94,37 +95,33 @@
     return `${servers} · ${onlineCount} online${lanText}`;
   });
 
-  async function load() {
+  async function load(clear = false) {
     try {
-      saved = await servers.list();
-      failed = false;
-      keepIcons([...saved, ...lanServers, ...Object.values(pings.current)].map((server) => server.icon));
+      await serverCache.refreshSaved(clear);
+      keepIcons([...serverCache.saved, ...serverCache.lan, ...Object.values(serverCache.pings)].map((server) => server.icon));
     } catch {
-      failed = true;
       play("error");
-    } finally {
-      loaded = true;
     }
   }
 
   async function loadLan() {
-    try {
-      lanServers = await request<LanServer[]>("GET", "/servers/lan");
-    } catch {
-      lanServers = [];
-    }
+    await serverCache.refreshLan();
   }
 
   onMount(() => {
     ready = true;
     play("open");
-    load().then(async () => {
-      selectedId = saved[0]?.id;
-      await tick();
-      // The list can arrive after the player already moved focus, e.g. into the search field
-      if (document.activeElement === document.body) focusRow(selectedId);
-    });
-    loadLan();
+    serverCache
+      .ensureSaved()
+      .then(async () => {
+        keepIcons([...serverCache.saved, ...serverCache.lan, ...Object.values(serverCache.pings)].map((server) => server.icon));
+        selectedId = serverCache.saved[0]?.id;
+        await tick();
+        // The list can arrive after the player already moved focus, e.g. into the search field
+        if (document.activeElement === document.body) focusRow(selectedId);
+      })
+      .catch(() => play("error"));
+    serverCache.prefetchLan().catch(() => {});
     client
       .info()
       .then((value) => {
@@ -136,11 +133,12 @@
     return () => {
       clearInterval(poll);
       clearTimeout(joinTimer);
+      serverCache.clearPrefetch();
     };
   });
 
   // Pings sent while the event socket was down are lost; loading the list pings every server again
-  $effect(() => onReconnect(load));
+  $effect(() => onReconnect(() => { load(); }));
 
   function say(text: string) {
     announcement = "";
@@ -174,9 +172,8 @@
 
   async function refresh() {
     play("tap");
-    pings.clear();
     say("Refreshing the server list");
-    await Promise.all([load(), loadLan()]);
+    await Promise.all([load(true), loadLan()]);
   }
 
   async function join(entry: Entry | undefined = current) {
@@ -273,7 +270,7 @@
     // Swap locally first so the row moves with the key press; the list is reloaded only if the client refuses
     const next = [...saved];
     [next[from], next[to]] = [next[to], next[from]];
-    saved = next.map((server, index) => ({ ...server, id: index }));
+    serverCache.setSaved(next.map((server, index) => ({ ...server, id: index })));
     selectedId = to;
     play("tap");
     say(`${entry.data.name} moved to position ${to + 1} of ${saved.length}`);

@@ -1,13 +1,16 @@
 <script lang="ts">
-  /** @agent claude-opus-5-5 */
+  /**
+   * @agent claude-opus-5-5
+   * @agent gemini-4-neon
+   */
   import { onMount, tick } from "svelte";
   import { request } from "../../lib/api/client";
   import { onReconnect } from "../../lib/api/events";
-  import { client, screen, servers, worlds } from "../../lib/api/routes";
-  import type { ClientInfo, Protocol, ScreenRoute, Server, World } from "../../lib/api/types";
+  import { client, screen, worlds } from "../../lib/api/routes";
+  import type { ClientInfo, Protocol, ScreenRoute, World } from "../../lib/api/types";
   import { capitalize, relativeTime } from "../../lib/format";
   import { rise } from "../../lib/motion";
-  import { livePings } from "../../lib/pings.svelte";
+  import { serverCache } from "../../lib/servers.svelte";
   import { play } from "../../lib/sound";
   import ConfirmPopover from "../../lib/ui/ConfirmPopover.svelte";
   import SessionPills from "../../lib/ui/SessionPills.svelte";
@@ -15,9 +18,6 @@
   let world = $state<World | undefined>();
   let worldsLoaded = $state(false);
   let worldsFailed = $state(false);
-  let serverList = $state<Server[] | undefined>();
-  let serversFailed = $state(false);
-  const pings = livePings();
   let info = $state<ClientInfo | undefined>();
   let protocol = $state<Protocol | undefined>();
   let ready = $state(false);
@@ -28,15 +28,14 @@
   // Every pill in the row below, the account and proxy menus' triggers included
   const pills = () => [...(secondary?.querySelectorAll<HTMLElement>("[data-pill]") ?? [])];
 
-  // The server list is kept current by ping events; fetched again when the socket comes back
+  // The server list is shared with Multiplayer and kept current by ping events; fetched again on reconnect
   function loadServers() {
-    servers
-      .list()
-      .then((list) => {
-        serverList = list;
-        serversFailed = false;
-      })
-      .catch(() => (serversFailed = true));
+    serverCache.refreshSaved(false).catch(() => {});
+  }
+
+  function prefetchMultiplayer() {
+    serverCache.ensureSaved().catch(() => {});
+    serverCache.prefetchLan().catch(() => {});
   }
 
   onMount(() => {
@@ -52,15 +51,15 @@
 
   $effect(() => onReconnect(loadServers));
 
-  const known = $derived((serverList ?? []).map((s) => pings.current[s.address] ?? s));
+  const known = $derived(serverCache.saved.map((s) => serverCache.pings[s.address] ?? s));
   const reachable = $derived(known.filter((s) => s.status === "SUCCESSFUL"));
   const playersOnline = $derived(reachable.reduce((sum, s) => sum + (s.players.online ?? 0), 0));
   const pinging = $derived(known.some((s) => s.status === "INITIAL" || s.status === "PINGING"));
 
   const multiplayerLine = $derived.by(() => {
-    if (serversFailed) return "Could not load servers";
-    if (!serverList) return "Loading servers";
-    const total = serverList.length;
+    if (serverCache.failed && !serverCache.saved.length) return "Could not load servers";
+    if (!serverCache.loaded) return "Loading servers";
+    const total = serverCache.saved.length;
     if (total === 0) return "No servers added";
     const servers = `${total} ${total === 1 ? "server" : "servers"}`;
     if (reachable.length === 0) return pinging ? `${servers} · Checking` : `${servers} · None reachable`;
@@ -228,6 +227,8 @@
           bind:this={rowEls[1]}
           aria-keyshortcuts="2"
           aria-label="Multiplayer, {multiplayerLine}"
+          onmouseenter={prefetchMultiplayer}
+          onfocus={prefetchMultiplayer}
           onclick={() => open("multiplayer")}
           onkeydown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open("multiplayer"))}
         >
